@@ -278,8 +278,11 @@
 /* Disable iAP when LOGF_SERIAL is enabled to avoid conflicts */
 #ifndef LOGF_SERIAL
 #define IPOD_ACCESSORY_PROTOCOL
-#define TARGET_EXTRA_THREADS 1
 #endif
+/* Inline earphone remote, decoded by the jack "Mikey" controller */
+#define HAVE_MIKEY_REMOTE
+/* One extra thread for iAP, one for the Mikey remote polling */
+#define TARGET_EXTRA_THREADS 2
 #endif
 
 /* Define this if you can switch on/off the accessory power supply */
