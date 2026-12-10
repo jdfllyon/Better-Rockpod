@@ -281,6 +281,8 @@
 #endif
 /* Inline earphone remote, decoded by the jack "Mikey" controller */
 #define HAVE_MIKEY_REMOTE
+/* The remote reports multimedia keys, handled in default_event_handler */
+#define HAVE_MULTIMEDIA_KEYS
 /* One extra thread for iAP, one for the Mikey remote polling */
 #define TARGET_EXTRA_THREADS 2
 #endif
