@@ -329,7 +329,7 @@ static void battery_trap(void)
      * through RPROG (~340 mA). */
     usb_charging_maxcurrent_change(500);
     long trap_start = current_tick;
-    printf("Charge test 500mA, start %d mV", _battery_voltage());
+    printf("Charge test 500mA v2, start %d mV", _battery_voltage());
 
     while (1)
     {
@@ -353,6 +353,32 @@ static void battery_trap(void)
             printf("Low battery: %d mV 500mA chg:%d %ld min ", vbat,
                    charging_state() ? 1 : 0,
                    (current_tick - trap_start) / (60*HZ));
+            /* Diagnostics: PMU BATTEMP input (battery thermistor, if it
+             * is wired there), read ratiometric with the PMU NTC bias
+             * switch and plain; GPIO port 11 raw (bit 4 is read as
+             * charging_state(), bit 5 may be the LTC4066 CHRG or POL). */
+            {
+                static const struct pmu_adc_channel ntc_ratio = {
+                    .name = "NTCr",
+                    .adcc1 = PCF5063X_ADCC1_MUX_BATTEMP
+                           | PCF5063X_ADCC1_AVERAGE_4
+                           | PCF5063X_ADCC1_RES_10BIT,
+                    .adcc2 = PCF5063X_ADCC2_RATIO_BATTEMP
+                           | PCF5063X_ADCC2_RATIOSETTL_100US,
+                    .adcc3 = PCF5063X_ADCC3_NTCSW_EN,
+                };
+                static const struct pmu_adc_channel ntc_plain = {
+                    .name = "NTCp",
+                    .adcc1 = PCF5063X_ADCC1_MUX_BATTEMP
+                           | PCF5063X_ADCC1_AVERAGE_4
+                           | PCF5063X_ADCC1_RES_10BIT,
+                };
+                unsigned r = pmu_read_adc(&ntc_ratio);
+                unsigned p = pmu_read_adc(&ntc_plain);
+                printf("NTC r:%u p:%u P11:%02x      ", r, p,
+                       (unsigned)(PDAT(11) & 0xff));
+                line--;
+            }
             sleep(HZ*3);
         }
         else {
