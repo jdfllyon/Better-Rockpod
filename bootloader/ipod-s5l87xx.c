@@ -323,7 +323,13 @@ static void battery_trap(void)
     old_verb = verbose;
     verbose = true;
 
-    usb_charging_maxcurrent_change(100);
+    /* Charge test build: HPWR high (500 mA input limit) while waiting.
+     * At 100 mA the lit screen can take the whole input and the battery
+     * gains nothing. The LTC4066 still caps the battery charge current
+     * through RPROG (~340 mA). */
+    usb_charging_maxcurrent_change(500);
+    long trap_start = current_tick;
+    printf("Charge test 500mA, start %d mV", _battery_voltage());
 
     while (1)
     {
@@ -344,7 +350,9 @@ static void battery_trap(void)
 
         if (power_input_status() != POWER_INPUT_NONE) {
             lcd_set_foreground(LCD_RBYELLOW);
-            printf("Low battery: %d mV, charging...     ", vbat);
+            printf("Low battery: %d mV 500mA chg:%d %ld min ", vbat,
+                   charging_state() ? 1 : 0,
+                   (current_tick - trap_start) / (60*HZ));
             sleep(HZ*3);
         }
         else {

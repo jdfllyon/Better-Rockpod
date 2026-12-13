@@ -1,0 +1,91 @@
+name: Bootloader ipod6g 500 mA
+
+on:
+  push:
+    branches: [bootloader-500ma]
+  workflow_dispatch:
+
+jobs:
+  bootloader:
+    name: Bootloader ipod6g
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential texinfo flex bison zip \
+            automake libtool libtool-bin autoconf \
+            libgmp-dev libmpfr-dev libmpc-dev libisl-dev
+      - name: Cache ARM cross-toolchain
+        id: cache-toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/rbdev
+          key: rbdev-arm-elf-eabi-${{ hashFiles('tools/rockboxdev.sh') }}
+      - name: Build ARM cross-toolchain (cache miss only, ~30 min)
+        if: steps.cache-toolchain.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/rbdev"
+          RBDEV_PREFIX="$HOME/rbdev" RBDEV_TARGET=a ./tools/rockboxdev.sh
+      - name: Configure and build the bootloader
+        run: |
+          export PATH="$HOME/rbdev/bin:$PATH"
+          mkdir build-bl && cd build-bl
+          ../tools/configure --target=ipod6g --type=b
+          make -j"$(nproc)"
+          ls -l bootloader-ipod6g.ipod
+          sha256sum bootloader-ipod6g.ipod
+          strings -a bootloader.bin | grep -E "Charge test|500mA" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bootloader-ipod6g
+          path: build-bl/bootloader-ipod6g.ipod
+
+  mks5lboot-macos:
+    name: mks5lboot macOS (universal)
+    needs: bootloader
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: bootloader-ipod6g
+          path: bl
+      - name: Build arm64 and x86_64, then merge
+        run: |
+          set -e
+          for arch in arm64 x86_64; do
+            make -C utils/mks5lboot clean || true
+            rm -rf utils/mks5lboot/build* utils/mks5lboot/libmks5lboot.a
+            make -C utils/mks5lboot ARCHFLAGS="-arch $arch"
+            mv utils/mks5lboot/mks5lboot "mks5lboot-$arch"
+          done
+          lipo -create -output mks5lboot mks5lboot-arm64 mks5lboot-x86_64
+          codesign -s - -f mks5lboot
+          lipo -info mks5lboot
+          file mks5lboot
+      - name: Check that mks5lboot accepts the bootloader (no USB)
+        run: |
+          set -e
+          ./mks5lboot --mkdfu-inst bl/bootloader-ipod6g.ipod test.dfu
+          ls -l test.dfu
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            arch -x86_64 ./mks5lboot --mkdfu-inst bl/bootloader-ipod6g.ipod test-x86.dfu
+            cmp test.dfu test-x86.dfu && echo "arm64 and x86_64 give the same DFU image"
+          else
+            echo "Rosetta absent: x86_64 slice not executed"
+          fi
+      - name: Package
+        run: |
+          mkdir pkg
+          cp mks5lboot bl/bootloader-ipod6g.ipod pkg/
+          cd pkg && shasum -a 256 * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bootloader500-mac
+          path: pkg/
